@@ -1,0 +1,49 @@
+{
+  "audits": null,
+  "batches": {
+    "batch-260824152040-0001": {
+      "id": "batch-260824152040-0001",
+      "bean": {
+        "id": "bean-260824152040-0002",
+        "name": "埃塞俄比亚 日晒",
+        "origin": "Ethiopia",
+        "process": "natural",
+        "harvest_year": 2026,
+        "moisture": 10.4,
+        "created_at": "2026-08-24T15:20:40.554334Z"
+      },
+      "name": "埃塞俄比亚 日晒试烘",
+      "roast_level": "light",
+      "planned_weight": 500,
+      "input_weight": 500,
+      "output_weight": 0,
+      "status": "planned",
+      "rest": {
+        "started_at": "2026-08-24T15:20:40.554334Z",
+        "ends_at": "2026-08-26T15:20:40.554334Z"
+      },
+      "profile_id": "",
+      "notes": "",
+      "created_by": "demo",
+      "created_at": "2026-08-24T15:20:40.554334Z",
+      "updated_at": "2026-08-24T15:20:40.554334Z",
+      "version": 1
+    }
+  },
+  "cuppings": {},
+  "decisions": {},
+  "notifications": {
+    "notice-260824152040-0003": {
+      "id": "notice-260824152040-0003",
+      "batch_id": "batch-260824152040-0001",
+      "kind": "rest_window",
+      "title": "示例批次等待休息期",
+      "message": "休息期结束后可以创建杯测场次",
+      "status": "open",
+      "due_at": "2026-08-26T15:20:40.554334Z",
+      "created_at": "2026-08-24T15:20:40.554378Z"
+    }
+  },
+  "processes": {},
+  "profiles": {}
+}
