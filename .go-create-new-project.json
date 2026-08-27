@@ -1,0 +1,596 @@
+{
+  "status": "verified",
+  "reservation_id": "c7c1bd5cd3a60f885e93",
+  "created_at": "2026-08-24T12:48:59+00:00",
+  "date": "2026-08-24",
+  "tier": "large",
+  "path": "/Users/tog/Documents/Codex/2026-08-24/30个/roastcraft-batch-lab-yq",
+  "summary": {
+    "name": "烘焙批次质量追踪与风味校准工作台",
+    "repository_name": "roastcraft-batch-lab-yq",
+    "project_shape": "fullstack",
+    "professional_domain": "小批量咖啡烘焙工艺与杯测质量控制",
+    "novelty_rationale": "项目围绕烘焙批次状态、烘焙曲线版本、休息期、失重率、杯测复核和缺陷闸门组织质量闭环，核心是把工艺过程证据转化为可执行的批次判定，不是电商、库存、订单或普通报表换皮。",
+    "specialized_rules": [
+      "批次未达到设定休息期时只能保存观察记录，不能进入正式杯测状态",
+      "烘焙失重率必须结合目标烘焙度区间校验，超出区间会触发异常复核",
+      "正式杯测至少需要两名不同杯测员提交，单人重复提交不能完成复核",
+      "严重缺陷标签会阻断合格判定并把批次转入返工或复测状态",
+      "已批准的烘焙曲线版本不可原地修改，调整必须创建新版本并保留差异"
+    ],
+    "core_problem": "帮助小型烘焙工作室把生豆批次、烘焙过程节点、休息期、杯测意见和质量结论连成一条可追溯链路，减少凭记忆调参和无法解释的批次波动。",
+    "users": [
+      "咖啡烘焙师",
+      "杯测员",
+      "工作室质量负责人"
+    ],
+    "domain_objects": [
+      "RoastBatch",
+      "GreenBeanLot",
+      "RoastCheckpoint",
+      "ProfileVersion",
+      "RestWindow",
+      "CuppingSession",
+      "CuppingSubmission",
+      "DefectTag",
+      "QualityDecision",
+      "ReviewRequest",
+      "AuditEntry",
+      "Reminder"
+    ],
+    "workflows": [
+      "登记生豆批次并建立烘焙批次",
+      "记录投豆、转黄、发展段和出豆节点",
+      "根据休息期和失重率进行批次质量预检",
+      "提交多人的杯测评分和缺陷标签",
+      "执行合格、返工、复测或封存决策",
+      "比较烘焙曲线版本并发布下一版工艺",
+      "处理休息期提醒和待复核队列"
+    ],
+    "rules": [
+      "状态流转必须遵循 planned、roasting、resting、cupping、review、approved、rework、archived 顺序",
+      "同一批次同一杯测员只能提交一份有效杯测意见",
+      "已批准曲线只能通过新版本修订，历史版本保持只读",
+      "缺少关键烘焙节点或称重记录时不能形成质量结论",
+      "质量决策必须保留计算依据、规则版本和操作人"
+    ],
+    "modules": [
+      "批次与状态机",
+      "烘焙过程节点",
+      "烘焙曲线版本",
+      "休息期与失重率规则",
+      "杯测与缺陷标签",
+      "质量闸门与复核",
+      "审计与通知",
+      "JSON 快照与导出",
+      "HTTP API",
+      "React 全栈前端"
+    ],
+    "api_surface": [
+      "批次创建、列表、详情和状态推进接口",
+      "烘焙节点记录和失重率预检接口",
+      "曲线版本创建、比较和发布接口",
+      "杯测场次、评分和缺陷标签接口",
+      "质量判定、复测和复核队列接口",
+      "审计、通知、工作台和健康检查接口"
+    ],
+    "business_scenarios": [
+      "烘焙师创建批次并记录多个温度与重量节点，系统实时计算失重率和缺失节点。",
+      "杯测员在休息期结束后提交风味评分与缺陷标签，系统汇总不同人员意见并生成复核状态。",
+      "质量负责人比较两个曲线版本，查看差异、批次结果和风险提示后发布下一版工艺。",
+      "后台任务扫描已结束休息期和超过复核时限的批次，生成可操作提醒而不是静态通知。",
+      "工作室从工作台打开批次详情，沿审计链查看每次状态变化、规则结果和操作人。"
+    ],
+    "production_entrypoints": [
+      {
+        "path": "internal/transport/http/batch_handler.go",
+        "symbol": "CreateBatch",
+        "trigger": "浏览器向 POST /v1/batches 提交生豆与烘焙计划",
+        "downstream": "BatchService 创建批次、写入仓储、初始化休息期并追加审计事件"
+      },
+      {
+        "path": "internal/transport/http/cupping_handler.go",
+        "symbol": "SubmitCupping",
+        "trigger": "浏览器向 POST /v1/batches/{id}/cuppings 提交杯测意见",
+        "downstream": "CuppingService 校验休息期、聚合评分、触发质量闸门并更新批次状态"
+      },
+      {
+        "path": "internal/worker/worker.go",
+        "symbol": "Run",
+        "trigger": "服务启动后后台 worker 按周期处理提醒与复核队列",
+        "downstream": "ReminderJob、QualityRecheckJob 和 SnapshotJob 读取领域状态并写入通知与快照"
+      }
+    ],
+    "domain_invariants": [
+      "批次状态不能跳过烘焙和休息阶段直接进入正式杯测或合格状态",
+      "烘焙失重率必须由投豆重量和出豆重量计算，不能由客户端直接伪造结论",
+      "同一杯测场次中同一杯测员只能保留一份有效提交且提交后保留版本记录",
+      "严重缺陷存在时质量决策不得为 approved，必须进入 rework 或 retest",
+      "发布后的曲线版本保持不可变，新的温度节点和参数必须形成新的版本对象",
+      "每个质量结论必须关联规则版本、输入节点和审计操作人"
+    ],
+    "go_module_dependencies": [
+      "BatchService 依赖 BatchRepository、RestWindowRule 和 WeightLossRule 编排批次创建与预检",
+      "CuppingService 依赖 CuppingRepository、CuppingGate 和 DefectGate 汇总杯测并触发质量决策",
+      "QualityService 依赖 ProfileGate、ComparisonRule、AuditLog 和通知仓储生成可追溯判定",
+      "Worker 依赖 ReminderJob、QualityRecheckJob、SnapshotJob 和 Journal 处理异步领域变化",
+      "HTTP handlers 依赖应用服务与 API contracts，Router 统一挂载真实前端使用的业务路径"
+    ],
+    "complexity_evidence": {
+      "workflow_count": 7,
+      "stateful_aggregate_count": 8,
+      "integration_count": 6,
+      "why_scale_is_necessary": "大型规模来自批次状态、烘焙节点、曲线版本、休息期、杯测多方复核、缺陷闸门、质量决策、审计快照和后台提醒之间的相互约束。每个 Go 文件对应一个真实的领域、规则、持久化、传输或运行时职责，并接入批次质量闭环。"
+    },
+    "go_file_responsibilities": [
+      {
+        "path": "cmd/server/main.go",
+        "responsibility": "组装配置、仓储、服务、路由和后台生命周期",
+        "business_scenario": "服务启动并提供前端和 API 入口",
+        "called_by": "操作系统启动命令调用 main"
+      },
+      {
+        "path": "internal/config/config.go",
+        "responsibility": "读取监听地址、快照路径和 worker 周期配置",
+        "business_scenario": "不同运行环境启动工作台服务",
+        "called_by": "cmd/server/main.go"
+      },
+      {
+        "path": "internal/domain/batch.go",
+        "responsibility": "定义烘焙批次聚合和状态推进规则",
+        "business_scenario": "创建批次并推进烘焙质量生命周期",
+        "called_by": "batch service and batch repository"
+      },
+      {
+        "path": "internal/domain/roast.go",
+        "responsibility": "定义烘焙节点、温度、重量和过程完整性",
+        "business_scenario": "记录投豆到出豆的关键工艺节点",
+        "called_by": "roast service and roast repository"
+      },
+      {
+        "path": "internal/domain/profile.go",
+        "responsibility": "定义烘焙曲线参数和不可变版本关系",
+        "business_scenario": "比较与发布新的烘焙工艺版本",
+        "called_by": "profile service and profile repository"
+      },
+      {
+        "path": "internal/domain/cupping.go",
+        "responsibility": "定义杯测场次、评分提交和评审状态",
+        "business_scenario": "收集不同杯测员的风味意见",
+        "called_by": "cupping service and cupping repository"
+      },
+      {
+        "path": "internal/domain/quality.go",
+        "responsibility": "定义质量预检、决策结果和复测状态",
+        "business_scenario": "生成合格、返工或复测结论",
+        "called_by": "quality service and quality repository"
+      },
+      {
+        "path": "internal/domain/defect.go",
+        "responsibility": "定义风味缺陷标签、严重度和处理建议",
+        "business_scenario": "将杯测缺陷转化为质量闸门输入",
+        "called_by": "cupping service and defect gate"
+      },
+      {
+        "path": "internal/domain/audit.go",
+        "responsibility": "定义不可变审计事件和规则证据引用",
+        "business_scenario": "追踪批次每次状态与结论变化",
+        "called_by": "audit service and audit repository"
+      },
+      {
+        "path": "internal/domain/notification.go",
+        "responsibility": "定义休息期提醒和复核通知状态",
+        "business_scenario": "后台任务生成可处理的休息期与复核提醒",
+        "called_by": "worker jobs and notification repository"
+      },
+      {
+        "path": "internal/domain/value_objects.go",
+        "responsibility": "提供重量、温度、分数和时间范围值对象",
+        "business_scenario": "统一校验跨模块使用的工艺数值",
+        "called_by": "domain aggregates and rule packages"
+      },
+      {
+        "path": "internal/repository/store.go",
+        "responsibility": "维护并发安全的聚合存储和快照接口",
+        "business_scenario": "服务层在进程内持久化业务状态",
+        "called_by": "bootstrap wiring and repositories"
+      },
+      {
+        "path": "internal/repository/batch_repo.go",
+        "responsibility": "提供批次查询、保存和状态条件读取",
+        "business_scenario": "批次创建、列表和状态推进",
+        "called_by": "batch and workspace services"
+      },
+      {
+        "path": "internal/repository/roast_repo.go",
+        "responsibility": "提供烘焙节点追加和批次过程读取",
+        "business_scenario": "记录并回放完整的一次烘焙过程",
+        "called_by": "roast service and quality service"
+      },
+      {
+        "path": "internal/repository/profile_repo.go",
+        "responsibility": "提供曲线版本保存、比较和发布查询",
+        "business_scenario": "维护可追溯的烘焙工艺版本",
+        "called_by": "profile service"
+      },
+      {
+        "path": "internal/repository/cupping_repo.go",
+        "responsibility": "提供杯测场次和人员提交的幂等读取",
+        "business_scenario": "聚合多名杯测员的独立杯测意见",
+        "called_by": "cupping service and review service"
+      },
+      {
+        "path": "internal/repository/quality_repo.go",
+        "responsibility": "提供质量预检和最终决策的历史存取",
+        "business_scenario": "保存质量闸门的计算结果与依据",
+        "called_by": "quality service and workspace service"
+      },
+      {
+        "path": "internal/repository/audit_repo.go",
+        "responsibility": "提供审计事件追加、筛选和游标读取",
+        "business_scenario": "按批次查看操作与规则证据",
+        "called_by": "audit service and audit log"
+      },
+      {
+        "path": "internal/repository/notification_repo.go",
+        "responsibility": "提供提醒创建、领取和完成状态存取",
+        "business_scenario": "后台 worker 处理休息期提醒",
+        "called_by": "worker jobs and workspace service"
+      },
+      {
+        "path": "internal/rules/rest_window.go",
+        "responsibility": "计算休息期是否结束和杯测资格",
+        "business_scenario": "阻止过早杯测并生成到期提醒",
+        "called_by": "batch service and cupping service"
+      },
+      {
+        "path": "internal/rules/weight_loss.go",
+        "responsibility": "根据投豆出豆重量计算失重率风险",
+        "business_scenario": "识别烘焙过程中的重量异常",
+        "called_by": "roast service and quality service"
+      },
+      {
+        "path": "internal/rules/profile_gate.go",
+        "responsibility": "校验曲线节点和目标烘焙度适配性",
+        "business_scenario": "阻止缺少关键节点的曲线发布",
+        "called_by": "profile service and quality service"
+      },
+      {
+        "path": "internal/rules/cupping_gate.go",
+        "responsibility": "校验杯测人数、评分差异和提交资格",
+        "business_scenario": "决定杯测是否达到复核条件",
+        "called_by": "cupping service"
+      },
+      {
+        "path": "internal/rules/defect_gate.go",
+        "responsibility": "按缺陷严重度计算质量阻断结果",
+        "business_scenario": "严重缺陷触发批次返工或复测",
+        "called_by": "cupping service and quality service"
+      },
+      {
+        "path": "internal/rules/comparison.go",
+        "responsibility": "比较两个曲线版本的节点差异和风险变化",
+        "business_scenario": "质量负责人选择下一版烘焙工艺",
+        "called_by": "profile service and workspace service"
+      },
+      {
+        "path": "internal/service/batch_service.go",
+        "responsibility": "编排批次创建、查询、推进和审计",
+        "business_scenario": "前端管理烘焙批次生命周期",
+        "called_by": "batch handler and workspace handler"
+      },
+      {
+        "path": "internal/service/roast_service.go",
+        "responsibility": "编排烘焙节点记录、预检和过程完成",
+        "business_scenario": "烘焙师回填真实的工艺过程",
+        "called_by": "roast handler"
+      },
+      {
+        "path": "internal/service/profile_service.go",
+        "responsibility": "编排曲线版本创建、比较、发布和回滚",
+        "business_scenario": "维护工作室的烘焙工艺版本",
+        "called_by": "profile handler and workspace handler"
+      },
+      {
+        "path": "internal/service/cupping_service.go",
+        "responsibility": "编排杯测场次、评分提交和意见聚合",
+        "business_scenario": "杯测员完成批次的风味复核",
+        "called_by": "cupping handler"
+      },
+      {
+        "path": "internal/service/quality_service.go",
+        "responsibility": "编排质量预检、决策生成和复测创建",
+        "business_scenario": "质量负责人处理批次质量结论",
+        "called_by": "quality handler and worker"
+      },
+      {
+        "path": "internal/service/review_service.go",
+        "responsibility": "编排待复核队列、复核领取和结论确认",
+        "business_scenario": "处理存在冲突或严重缺陷的批次",
+        "called_by": "quality handler and workspace handler"
+      },
+      {
+        "path": "internal/service/audit_service.go",
+        "responsibility": "把领域变化转换为不可变审计记录",
+        "business_scenario": "展示批次决策依据和操作链",
+        "called_by": "all application services"
+      },
+      {
+        "path": "internal/service/workspace_service.go",
+        "responsibility": "聚合批次、提醒、复核和版本工作台数据",
+        "business_scenario": "前端加载可执行的工作台视图",
+        "called_by": "workspace handler"
+      },
+      {
+        "path": "internal/worker/worker.go",
+        "responsibility": "管理后台任务启动、周期运行和优雅停止",
+        "business_scenario": "服务持续处理提醒和快照任务",
+        "called_by": "cmd/server/main.go"
+      },
+      {
+        "path": "internal/worker/reminder_job.go",
+        "responsibility": "扫描休息期和复核时限并生成提醒",
+        "business_scenario": "自动提示下一步可执行操作",
+        "called_by": "worker scheduler run loop"
+      },
+      {
+        "path": "internal/worker/snapshot_job.go",
+        "responsibility": "周期性保存应用状态和审计游标快照",
+        "business_scenario": "进程重启后恢复工作台状态",
+        "called_by": "worker scheduler run loop"
+      },
+      {
+        "path": "internal/worker/quality_recheck_job.go",
+        "responsibility": "重新评估待复测批次并更新质量队列",
+        "business_scenario": "异步处理新增杯测或缺陷证据",
+        "called_by": "worker scheduler run loop"
+      },
+      {
+        "path": "internal/transport/http/router.go",
+        "responsibility": "注册批次、烘焙、杯测、质量和工作台路由",
+        "business_scenario": "浏览器调用 Go API 完成端到端流程",
+        "called_by": "cmd/server/main.go"
+      },
+      {
+        "path": "internal/transport/http/json.go",
+        "responsibility": "统一请求解码、响应编码和错误格式",
+        "business_scenario": "保持前后端 JSON 契约一致",
+        "called_by": "all HTTP handlers"
+      },
+      {
+        "path": "internal/transport/http/middleware.go",
+        "responsibility": "提供请求 ID、恢复、限流和访问日志",
+        "business_scenario": "保护 API 并关联审计上下文",
+        "called_by": "HTTP server middleware chain"
+      },
+      {
+        "path": "internal/transport/http/batch_handler.go",
+        "responsibility": "处理批次创建、列表、详情和状态推进",
+        "business_scenario": "前端提交和读取烘焙批次数据",
+        "called_by": "HTTP router registration"
+      },
+      {
+        "path": "internal/transport/http/roast_handler.go",
+        "responsibility": "处理过程节点追加和预检请求",
+        "business_scenario": "前端记录烘焙关键工艺节点",
+        "called_by": "HTTP router registration"
+      },
+      {
+        "path": "internal/transport/http/profile_handler.go",
+        "responsibility": "处理曲线版本创建、比较和发布请求",
+        "business_scenario": "前端维护烘焙曲线工艺版本",
+        "called_by": "HTTP router registration"
+      },
+      {
+        "path": "internal/transport/http/cupping_handler.go",
+        "responsibility": "处理杯测场次和人员意见提交请求",
+        "business_scenario": "前端完成杯测复核信息输入",
+        "called_by": "HTTP router registration"
+      },
+      {
+        "path": "internal/transport/http/quality_handler.go",
+        "responsibility": "处理质量预检、决策和复测队列请求",
+        "business_scenario": "前端查看并推进质量闸门状态",
+        "called_by": "HTTP router registration"
+      },
+      {
+        "path": "internal/transport/http/audit_handler.go",
+        "responsibility": "处理批次审计、规则证据和事件查询",
+        "business_scenario": "前端回看质量决策历史记录",
+        "called_by": "HTTP router registration"
+      },
+      {
+        "path": "internal/transport/http/workspace_handler.go",
+        "responsibility": "处理工作台摘要、提醒和待复核查询",
+        "business_scenario": "前端加载多模块协同工作视图",
+        "called_by": "HTTP router registration"
+      },
+      {
+        "path": "internal/transport/http/health_handler.go",
+        "responsibility": "处理健康、就绪和运行版本请求",
+        "business_scenario": "启动检查和服务运行状态确认",
+        "called_by": "HTTP router registration"
+      },
+      {
+        "path": "internal/observability/metrics.go",
+        "responsibility": "记录批次、杯测、决策和 API 指标",
+        "business_scenario": "工作台展示运行中的业务计数",
+        "called_by": "services and middleware"
+      },
+      {
+        "path": "internal/observability/audit_log.go",
+        "responsibility": "维护结构化审计日志和批次条件查询",
+        "business_scenario": "按批次回看不可变操作证据",
+        "called_by": "audit service"
+      },
+      {
+        "path": "internal/observability/tracing.go",
+        "responsibility": "为跨规则计算生成关联追踪上下文",
+        "business_scenario": "定位质量判定链路和异步任务",
+        "called_by": "middleware and worker"
+      },
+      {
+        "path": "internal/persistence/journal.go",
+        "responsibility": "追加领域事件并提供异步消费游标",
+        "business_scenario": "worker 处理批次和杯测变化",
+        "called_by": "store and worker jobs"
+      },
+      {
+        "path": "internal/persistence/snapshot.go",
+        "responsibility": "序列化并恢复应用状态快照",
+        "business_scenario": "服务重启后保留真实业务数据",
+        "called_by": "cmd/server/main.go and snapshot job"
+      },
+      {
+        "path": "internal/persistence/export.go",
+        "responsibility": "导出批次、过程、杯测和审计 JSON",
+        "business_scenario": "工作室备份和迁移业务证据",
+        "called_by": "workspace handler"
+      },
+      {
+        "path": "internal/bootstrap/demo.go",
+        "responsibility": "构造首次启动可操作的示例烘焙批次",
+        "business_scenario": "开发环境打开工作台即可演示流程",
+        "called_by": "bootstrap wiring"
+      },
+      {
+        "path": "internal/bootstrap/wiring.go",
+        "responsibility": "组装仓储、规则、服务、处理器和后台任务",
+        "business_scenario": "应用启动建立真实的依赖图",
+        "called_by": "cmd/server/main.go"
+      },
+      {
+        "path": "pkg/coffee/aroma.go",
+        "responsibility": "解析风味词、香气家族和缺陷词归类",
+        "business_scenario": "杯测输入转化为结构化风味证据",
+        "called_by": "cupping service and defect gate"
+      },
+      {
+        "path": "pkg/coffee/curve.go",
+        "responsibility": "计算烘焙曲线阶段比例和节点差异",
+        "business_scenario": "预检过程完整性并比较曲线版本",
+        "called_by": "roast service and comparison rule"
+      },
+      {
+        "path": "pkg/coffee/score.go",
+        "responsibility": "计算杯测维度加权分数和评分差异",
+        "business_scenario": "汇总多人杯测并识别意见冲突",
+        "called_by": "cupping gate and quality service"
+      },
+      {
+        "path": "pkg/coffee/statistics.go",
+        "responsibility": "计算批次均值、范围和简单稳定性指标",
+        "business_scenario": "为工艺复盘提供可解释的批次数据",
+        "called_by": "workspace service and profile service"
+      },
+      {
+        "path": "pkg/clock/clock.go",
+        "responsibility": "提供可替换的当前时间和时间窗口计算",
+        "business_scenario": "统一休息期、提醒和审计时间来源",
+        "called_by": "rules, services and workers"
+      },
+      {
+        "path": "pkg/ids/ids.go",
+        "responsibility": "生成批次、事件和版本的可读唯一标识",
+        "business_scenario": "创建跨模块可追踪的领域对象",
+        "called_by": "repositories and services"
+      },
+      {
+        "path": "pkg/errors/errors.go",
+        "responsibility": "定义领域错误分类和 HTTP 映射语义",
+        "business_scenario": "前端获得可操作的规则失败提示",
+        "called_by": "services and HTTP JSON encoder"
+      },
+      {
+        "path": "api/contracts.go",
+        "responsibility": "定义前后端请求响应 DTO 和状态常量",
+        "business_scenario": "前端调用真实 Go API 的协议边界",
+        "called_by": "HTTP handlers and frontend"
+      },
+      {
+        "path": "api/routes.go",
+        "responsibility": "集中声明业务路由路径和方法名称",
+        "business_scenario": "保证前后端路径与路由注册一致",
+        "called_by": "HTTP router and frontend API client"
+      },
+      {
+        "path": "api/codec.go",
+        "responsibility": "转换领域对象为稳定的公开 API 表示",
+        "business_scenario": "隐藏内部模型并保持前端兼容",
+        "called_by": "HTTP handlers"
+      }
+    ],
+    "frontend_dir": "web",
+    "frontend_manifest": "web/package.json",
+    "frontend_entry": "web/src/main.tsx",
+    "frontend_build_cmd": "npm run build",
+    "frontend_package_manager": "npm",
+    "frontend_node_version": "26",
+    "frontend_api_base": "/v1",
+    "frontend_api_operations": [
+      {
+        "method": "POST",
+        "path": "/v1/batches"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/batches"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/batches/:id"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/batches/:id/roast-checkpoints"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/batches/:id/cuppings"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/batches/:id/quality"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/profiles"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/profiles/compare"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/profiles/:id/publish"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/workspace"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/batches/:id/audit"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/health"
+      }
+    ],
+    "frontend_e2e_write_path": "/v1/batches",
+    "frontend_e2e_read_path": "/v1/batches",
+    "frontend_dist": "web/dist",
+    "frontend_complexity": {
+      "page_count": 7,
+      "workflow_count": 5,
+      "api_operation_count": 12,
+      "why_frontend_is_not_simple": "前端同时承载批次创建、过程节点录入、杯测多人复核、质量闸门反馈、曲线版本比较、提醒处理和审计回看，页面状态必须根据 Go API 的真实状态变化切换加载、空、错误、成功和阻断提示。"
+    }
+  },
+  "fingerprint": "e0ecd2b599c3e043e39effc62fdd2a46ceb1690b501ad3179fb1c3b81a4c9416",
+  "preexisting": false,
+  "verified_at": "2026-08-24T15:18:53+00:00",
+  "go_production_files": 66,
+  "go_effective_lines": 5216,
+  "test_files": 0
+}
